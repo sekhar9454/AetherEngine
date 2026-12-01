@@ -123,6 +123,8 @@ class PaperBroker:
         self._day: int | None = None
         self._day_start_equity = cfg.starting_capital
         self._last_exit_ns: int | None = None
+        self._last_entry_ns: int | None = None
+        self._prev_signal: str | None = None
         self._last_sample_ns = 0
         self._last_ns = 0
         self._book: tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None = None
@@ -183,25 +185,31 @@ class PaperBroker:
                 self._halt("square-off time")
             if self.position is not None and (self.pending is None or self.pending.kind != "exit"):
                 self._order_exit(ts, "square-off")
-        elif self.position is not None and self.pending is None:
+        elif self.position is not None and (self.pending is None or self.pending.kind != "exit"):
             pos = self.position
             if self._hold_ns and ts - pos.entry_ns >= self._hold_ns:
                 self._order_exit(ts, "time")
             elif self.cfg.exit_on_opposite and signal == ("SHORT" if pos.side > 0 else "LONG"):
                 self._order_exit(ts, "opposite signal")
 
-        if (
-            self.position is None
-            and self.pending is None
-            and not self.halted
-            and seconds >= self._start_s
-            and (self._last_exit_ns is None or ts - self._last_exit_ns >= self._cooldown_ns)
-        ):
-            if signal == "LONG":
-                self._order_entry(ts, +1)
-            elif signal == "SHORT" and self.cfg.allow_short:
-                self._order_entry(ts, -1)
+        if self.pending is None and not self.halted and seconds >= self._start_s:
+            if self.position is None:
+                if self._last_exit_ns is None or ts - self._last_exit_ns >= self._cooldown_ns:
+                    if signal == "LONG":
+                        self._order_entry(ts, +1)
+                    elif signal == "SHORT" and self.cfg.allow_short:
+                        self._order_entry(ts, -1)
+            elif (
+                self.cfg.add_to_position
+                and signal != self._prev_signal
+                and (self._last_entry_ns is None or ts - self._last_entry_ns >= self._cooldown_ns)
+            ):
+                if signal == "LONG" and self.position.side > 0:
+                    self._order_entry(ts, +1)
+                elif signal == "SHORT" and self.position.side < 0 and self.cfg.allow_short:
+                    self._order_entry(ts, -1)
 
+        self._prev_signal = signal
         if ts - self._last_sample_ns >= EQUITY_SAMPLE_NS:
             self._sample(ts)
 
@@ -224,6 +232,8 @@ class PaperBroker:
         self.halted = False
         self.halt_reason = ""
         self._last_exit_ns = None
+        self._last_entry_ns = None
+        self._prev_signal = None
 
     def _halt(self, reason: str) -> None:
         self.halted = True
@@ -248,7 +258,9 @@ class PaperBroker:
         if order.kind == "exit":
             if self.position is not None:
                 self._close(ts, order.reason)
-        elif self.position is None and not self.halted:
+        elif not self.halted and (
+            self.position is None or (self.cfg.add_to_position and self.position.side == order.side)
+        ):
             self._open(ts, order.side)
 
     def _open(self, ts: int, side: int) -> None:
@@ -258,7 +270,9 @@ class PaperBroker:
             qty = int(self.cfg.trade_size)
         else:
             qty = int(self.cfg.trade_size // price)
-        qty = min(qty, int(max(self.equity(), 0.0) * self.cfg.leverage // price))
+        max_total_qty = int(max(self.equity(), 0.0) * self.cfg.leverage // price)
+        existing_qty = self.position.qty if self.position is not None else 0
+        qty = min(qty, max(0, max_total_qty - existing_qty))
         if qty <= 0:
             return
         if side > 0:
@@ -273,7 +287,14 @@ class PaperBroker:
                 return
             charges = order_charges(self.cfg.charges, "sell", turnover)
             self.cash += turnover - charges
-        self.position = Position(side, filled, turnover / filled, ts, charges)
+        self._last_entry_ns = ts
+        if self.position is None:
+            self.position = Position(side, filled, turnover / filled, ts, charges)
+        else:
+            pos = self.position
+            total_qty = pos.qty + filled
+            avg_price = (pos.entry_price * pos.qty + turnover) / total_qty
+            self.position = Position(side, total_qty, avg_price, pos.entry_ns, pos.entry_charges + charges)
 
     def _close(self, ts: int, reason: str) -> None:
         pos = self.position

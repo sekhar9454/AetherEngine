@@ -1,0 +1,2 @@
+side,qty,entry_time,entry_price,exit_time,exit_price,hold_s,gross_pnl,charges,net_pnl,exit_reason
+LONG,1228,2026-11-03T11:45:17.049+05:30,407.0064,2026-11-03T15:15:00.274+05:30,407.6459,12583.225,785.25,223.58,561.67,square-off

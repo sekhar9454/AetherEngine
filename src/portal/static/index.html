@@ -53,7 +53,16 @@
                   border-radius: 7px; padding: 7px 9px; width: 100%; min-width: 0; }
   input[type=checkbox] { width: auto; accent-color: var(--accent); }
   input:focus, select:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-  .hint { font-size: 12px; color: var(--muted); margin: 0; }
+  .hint { font-size: 12px; color: var(--muted); margin: 0; line-height: 1.4; }
+  .info-box { background: var(--accent-bg); color: var(--ink); border-radius: 8px; padding: 9px 11px; font-size: 12.5px; line-height: 1.45; }
+  .guide { background: var(--soft); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; margin-bottom: 14px; }
+  .guide summary { font-size: 13px; font-weight: 600; color: var(--accent); cursor: pointer; }
+  .guide-intro { border-bottom: 1px solid var(--line); padding-bottom: 10px; margin: 10px 0 12px; font-size: 13px; line-height: 1.5; color: var(--ink); }
+  .guide-intro p { margin: 4px 0 0; color: var(--muted); font-size: 12.5px; }
+  .guide-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px 18px; font-size: 12.5px; line-height: 1.5; }
+  .guide-grid h4 { margin: 0 0 4px; font-size: 12.5px; color: var(--ink); }
+  .guide-grid p { margin: 0 0 6px; color: var(--muted); }
+  .guide-grid b { color: var(--ink); }
   .segmented { display: grid; grid-template-columns: 1fr 1fr; background: var(--soft); border-radius: 8px; padding: 3px; }
   .segmented button { border: 0; background: transparent; color: var(--muted); padding: 7px; border-radius: 6px;
                       font: inherit; font-weight: 600; cursor: pointer; }
@@ -121,112 +130,138 @@
 <header>
   <div>
     <h1>Paper Trading Lab</h1>
-    <div class="sub">AetherEngine · fake money, real Dhan order book data</div>
   </div>
   <div class="pills" id="pills"></div>
 </header>
 
 <div class="layout">
   <section class="panel">
-    <h2>New experiment</h2>
+    <h2>Start a New Test</h2>
     <form id="form" novalidate>
       <div class="segmented" role="group" aria-label="Mode">
-        <button type="button" data-mode="replay" aria-pressed="true">Replay recorded days</button>
-        <button type="button" data-mode="live" aria-pressed="false">Live paper</button>
+        <button type="button" data-mode="replay" aria-pressed="true">Replay Past Days</button>
+        <button type="button" data-mode="live" aria-pressed="false">Live Market</button>
       </div>
-      <p class="hint" id="mode-hint"></p>
+      <div class="info-box" id="mode-hint"></div>
 
       <fieldset>
-        <legend>What to test</legend>
-        <label>Name (optional)<input name="name" maxlength="80" placeholder="e.g. threshold 0.75, 5 s hold"></label>
-        <label>Model<select name="model" required></select></label>
-        <label>Instrument<select name="instrument" required></select></label>
+        <legend>1. Stock &amp; Data</legend>
+        <label>Test name (optional)<input name="name" maxlength="80" placeholder="Leave blank to auto-name"></label>
+        <label>AI Model<select name="model" required></select></label>
+        <label>Company / Stock<select name="instrument" required></select></label>
         <div id="days-box">
-          <label class="check" style="margin-bottom:6px"><input type="checkbox" id="all-days" checked> All recorded days</label>
+          <label class="check" style="margin-bottom:6px"><input type="checkbox" id="all-days" checked> Test on all recorded days</label>
           <div class="days" id="days"></div>
         </div>
       </fieldset>
 
       <fieldset>
-        <legend>Money</legend>
+        <legend>2. Virtual Money</legend>
         <div class="row">
-          <label>Starting capital (₹)<input name="starting_capital" type="number" min="1" step="1000"></label>
-          <label>Leverage (×)<input name="leverage" type="number" min="1" max="5" step="0.5"></label>
+          <label>Starting cash (₹)<input name="starting_capital" type="number" min="1" step="1000" title="Virtual balance at the start of the test"></label>
+          <label>Leverage (×)<input name="leverage" type="number" min="1" max="5" step="0.5" title="1x = your cash only. Up to 5x total position power"></label>
         </div>
         <div class="row">
-          <label>Trade size<input name="trade_size" type="number" min="1" step="1"></label>
-          <label>Size unit<select name="size_mode"><option value="value">₹ per trade</option><option value="shares">Shares</option></select></label>
+          <label>Amount per trade<input name="trade_size" type="number" min="1" step="1" title="Money or shares used each time the bot enters"></label>
+          <label>Count size by<select name="size_mode"><option value="value">₹ per trade</option><option value="shares">Number of shares</option></select></label>
         </div>
-        <label class="check"><input type="checkbox" name="allow_short"> Allow short trades</label>
+        <label class="check"><input type="checkbox" name="allow_short"> Allow short trades (profit when price drops)</label>
       </fieldset>
 
       <fieldset>
-        <legend>Signals and exits</legend>
+        <legend>3. Trading Rules (Buy, Add &amp; Exit)</legend>
         <div class="row">
-          <label>Signal threshold<input name="signal_threshold" type="number" min="0.5" max="0.99" step="0.01"></label>
-          <label>Hold for (seconds)<input name="hold_seconds" type="number" min="0" step="0.5"></label>
+          <label>Signal confidence<input name="signal_threshold" type="number" min="0.5" max="0.99" step="0.01" title="Minimum AI confidence (0.50–0.99). 0.75+ gives fewer but cleaner trades"></label>
+          <label>Max hold time (s)<input name="hold_seconds" type="number" min="0" step="0.5" title="Auto-close after N seconds. Put 0 to stay open until opposite signal"></label>
         </div>
         <div class="row">
-          <label>Cooldown (seconds)<input name="cooldown_seconds" type="number" min="0" step="1"></label>
-          <label>Delay to fill (ms)<input name="latency_ms" type="number" min="0" max="5000" step="50"></label>
+          <label>Cooldown (s)<input name="cooldown_seconds" type="number" min="0" step="1" title="Wait time before opening or adding the next trade"></label>
+          <label>Order delay (ms)<input name="latency_ms" type="number" min="0" max="5000" step="50" title="Simulates real-world network lag before your order fills"></label>
         </div>
-        <label class="check"><input type="checkbox" name="exit_on_opposite"> Exit early on the opposite signal</label>
-        <p class="hint">Hold 0 = no time exit. The delay simulates the time between a decision and the fill.</p>
+        <label class="check"><input type="checkbox" name="exit_on_opposite"> Close trade on opposite signal</label>
+        <label class="check"><input type="checkbox" name="add_to_position"> Buy/sell more if the same signal repeats</label>
+        <p class="hint"><b>0s hold</b> = stay in trade until opposite signal. <b>Buy/sell more</b> = keep adding on repeat signals (up to Cash × Leverage) and close all together on the opposite signal.</p>
       </fieldset>
 
       <fieldset>
-        <legend>Risk and timing (IST)</legend>
+        <legend>4. Safety Limits (IST)</legend>
         <div class="row">
           <label>Start trading at<input name="start_time" type="time" step="60"></label>
-          <label>Square off at<input name="square_off_time" type="time" step="60"></label>
+          <label>Auto close all at<input name="square_off_time" type="time" step="60"></label>
         </div>
-        <label>Daily loss limit (₹, 0 = off)<input name="daily_loss_limit" type="number" min="0" step="100"></label>
+        <label>Daily loss limit (₹, 0 = off)<input name="daily_loss_limit" type="number" min="0" step="100" title="Stops trading for the rest of the day if losses reach this amount"></label>
       </fieldset>
 
       <details>
-        <summary>Charges</summary>
+        <summary>Brokerage &amp; Taxes (NSE)</summary>
         <fieldset>
-          <label class="check"><input type="checkbox" name="charges.enabled"> Apply brokerage, taxes and fees</label>
+          <label class="check"><input type="checkbox" name="charges.enabled"> Include brokerage, STT and exchange taxes</label>
           <div class="row">
             <label>Brokerage (%)<input name="charges.brokerage_pct" type="number" min="0" step="0.001"></label>
-            <label>Brokerage cap (₹/order)<input name="charges.brokerage_cap" type="number" min="0" step="1"></label>
+            <label>Max brokerage (₹/order)<input name="charges.brokerage_cap" type="number" min="0" step="1"></label>
           </div>
           <div class="row">
             <label>STT on sell (%)<input name="charges.stt_sell_pct" type="number" min="0" step="0.001"></label>
             <label>Stamp duty on buy (%)<input name="charges.stamp_buy_pct" type="number" min="0" step="0.001"></label>
           </div>
           <div class="row">
-            <label>Exchange fee (%)<input name="charges.exchange_pct" type="number" min="0" step="0.00001"></label>
+            <label>NSE fee (%)<input name="charges.exchange_pct" type="number" min="0" step="0.00001"></label>
             <label>SEBI fee (₹/crore)<input name="charges.sebi_per_crore" type="number" min="0" step="1"></label>
           </div>
-          <label>GST on brokerage and fees (%)<input name="charges.gst_pct" type="number" min="0" step="1"></label>
-          <p class="hint">Defaults approximate Dhan's NSE intraday equity charges. Check them against Dhan's current pricing.</p>
+          <label>GST on brokerage &amp; fees (%)<input name="charges.gst_pct" type="number" min="0" step="1"></label>
+          <p class="hint">Matches standard Dhan NSE intraday equity charges.</p>
         </fieldset>
       </details>
 
       <div class="error" id="form-error" hidden></div>
-      <button class="primary" type="submit" id="start">Start experiment</button>
+      <button class="primary" type="submit" id="start">Start Test</button>
     </form>
   </section>
 
   <div class="stack">
+    <details class="guide">
+      <summary>About This Project &amp; Quick Guide (How Everything Works)</summary>
+      <div class="guide-intro">
+        <b>What is this project?</b> This platform is an <b>AI stock order-book predictor and risk-free paper trading simulator</b> for NSE stocks. Instead of waiting for slow candlestick charts, it watches live buyer-vs-seller depth (top 20 bid/ask queues) to detect buying or selling pressure early, predicts short-term price moves (<b>LONG</b>, <b>SHORT</b>, or <b>FLAT</b>), and lets you safely test trading rules with <b>virtual money</b>—including real NSE brokerage, taxes, and slippage—before ever risking real capital.
+        <p><b>How to use it in 3 steps:</b> (1) Choose <b>Replay Past Days</b> or <b>Live Market</b> on the left, (2) Pick a company, virtual budget, and trading rules, and (3) Click <b>Start Test</b> to view profit/loss, win rate, equity curve, and every simulated trade.</p>
+      </div>
+      <div class="guide-grid">
+        <div>
+          <h4>Replay Past Days vs Live Market</h4>
+          <p><b>Replay Past Days:</b> Tests your settings on historical market sessions already saved on your computer. Finishes in seconds so you can compare ideas quickly.</p>
+          <p><b>Live Market:</b> Connects to real-time live prices right now and trades with virtual money until you press Stop.</p>
+        </div>
+        <div>
+          <h4>Money &amp; Signal Confidence</h4>
+          <p><b>Starting cash &amp; Leverage:</b> Virtual rupees you begin with. 1× uses your own cash; 2× lets you trade double your cash.</p>
+          <p><b>Signal confidence:</b> How sure the AI must be (0.50–0.99) before buying or selling. <b>0.75 or higher</b> avoids noisy trades and saves fees.</p>
+        </div>
+        <div>
+          <h4>Hold Time, Repeat Signals &amp; Delays</h4>
+          <p><b>Max hold time:</b> Auto-closes a trade after N seconds. Set to <b>0</b> to hold until an opposite signal arrives.</p>
+          <p><b>Buy/sell more:</b> Adds another trade if the same signal appears again, then closes everything together on the opposite signal.</p>
+          <p><b>Cooldown &amp; Order delay:</b> Cooldown waits N seconds between trades; Order delay tests how network lag affects fill prices.</p>
+        </div>
+      </div>
+    </details>
+
     <section class="panel">
-      <h2>Experiments</h2>
+      <h2>Your Tests</h2>
       <div class="table-wrap">
         <table>
           <thead><tr>
             <th>Name</th><th>Mode</th><th>Status</th><th class="num">Net P&amp;L</th><th class="num">Return</th>
-            <th class="num">Trades</th><th class="num">Win rate</th><th class="num">Charges</th><th class="num">Max DD</th><th>Started</th>
+            <th class="num">Trades</th><th class="num">Win rate</th><th class="num">Fees</th><th class="num">Max Drop</th><th>Started</th>
           </tr></thead>
           <tbody id="list"></tbody>
         </table>
       </div>
-      <div class="empty" id="list-empty">No experiments yet. Pick your settings and start one.</div>
+      <div class="empty" id="list-empty">No tests yet. Pick a stock and settings on the left, then click Start Test.</div>
     </section>
 
     <section class="panel" id="detail" hidden>
       <div class="detail-head">
-        <h2 id="d-name"></h2><span class="badge" id="d-status"></span>
+        <h2 id="d-name"></h2><span class="pill" id="d-stock"></span><span class="badge" id="d-status"></span>
         <div class="actions">
           <button class="ghost danger" id="d-stop" hidden>Stop</button>
           <button class="ghost" id="d-clone">Use these settings</button>
@@ -326,21 +361,38 @@ function setMode(mode) {
   for (const b of form.querySelectorAll(".segmented button")) b.setAttribute("aria-pressed", String(b.dataset.mode === mode));
   const live = state.meta?.live;
   $("#mode-hint").textContent = mode === "replay"
-    ? "Runs your settings over days you have already recorded. Takes seconds, so try many variations."
+    ? "Replay mode tests your strategy on saved historical market days. Runs in seconds — ideal for testing ideas safely."
     : live?.available
-      ? `Trades fake money on the live feed until you press Stop.${live.connected ? "" : " The feed is not connected right now."}`
-      : "Live paper trading needs the Dhan feed. Restart without --no-feed to enable it.";
+      ? `Live mode uses virtual money on real-time incoming prices right now until you press Stop.${live.connected ? "" : " (Currently waiting for feed connection.)"}`
+      : "Live feed is turned off right now (portal started with --no-feed). Restart without --no-feed to trade live.";
   $("#days-box").hidden = mode !== "replay";
   renderInstruments();
   $("#start").disabled = mode === "live" && !live?.available;
 }
 
+function instrumentLabel(segment, sid, fallbackName) {
+  if (fallbackName && fallbackName !== `${segment}:${sid}`) return fallbackName;
+  const key = `${segment}:${sid}`;
+  const found = (state.meta?.live?.instruments || []).find((i) => `${i.exchange_segment}:${i.security_id}` === key)
+    || (state.meta?.sessions || []).find((s) => `${s.exchange_segment}:${s.security_id}` === key);
+  return found?.instrument_name || key;
+}
+
+function displayExperimentName(x) {
+  const stock = x.instrument_name || instrumentLabel(x.exchange_segment, x.security_id);
+  const autoPrefix = `${x.mode} ${x.security_id} `;
+  if (x.name && x.name.startsWith(autoPrefix)) return `${x.mode} ${stock} ` + x.name.slice(autoPrefix.length);
+  return x.name || `${x.mode} ${stock}`;
+}
+
 function instrumentsFor(mode) {
   const meta = state.meta;
-  if (mode === "live") return meta.live.instruments.map((i) => ({ ...i, label: `${i.exchange_segment}:${i.security_id}` }));
-  const seen = new Map();
-  for (const s of meta.sessions) seen.set(`${s.exchange_segment}:${s.security_id}`, s);
-  return [...seen.values()].map((s) => ({ ...s, label: `${s.exchange_segment}:${s.security_id}` }));
+  const list = mode === "live"
+    ? meta.live.instruments
+    : [...new Map(meta.sessions.map((s) => [`${s.exchange_segment}:${s.security_id}`, s])).values()];
+  return list
+    .map((i) => ({ ...i, label: i.instrument_name || `${i.exchange_segment}:${i.security_id}` }))
+    .sort((a, b) => a.label.localeCompare(b.label));
 }
 
 function renderInstruments() {
@@ -349,7 +401,7 @@ function renderInstruments() {
   select.replaceChildren(...instrumentsFor(state.mode).map((i) =>
     el("option", { value: `${i.exchange_segment}:${i.security_id}`, text: i.label })));
   if ([...select.options].some((o) => o.value === previous)) select.value = previous;
-  if (!select.options.length) select.append(el("option", { value: "", text: state.mode === "replay" ? "No recordings yet" : "No instruments subscribed" }));
+  if (!select.options.length) select.append(el("option", { value: "", text: state.mode === "replay" ? "No recordings yet" : "No stocks subscribed" }));
   renderDays();
 }
 
@@ -384,7 +436,8 @@ function collect() {
     starting_capital: number("starting_capital"), size_mode: value("size_mode"), trade_size: number("trade_size"),
     leverage: number("leverage"), allow_short: field("allow_short").checked,
     signal_threshold: number("signal_threshold"), hold_seconds: number("hold_seconds"),
-    exit_on_opposite: field("exit_on_opposite").checked, cooldown_seconds: number("cooldown_seconds"),
+    exit_on_opposite: field("exit_on_opposite").checked, add_to_position: field("add_to_position").checked,
+    cooldown_seconds: number("cooldown_seconds"),
     daily_loss_limit: number("daily_loss_limit"), start_time: value("start_time"),
     square_off_time: value("square_off_time"), latency_ms: number("latency_ms"), charges,
   };
@@ -396,7 +449,7 @@ form.addEventListener("submit", async (event) => {
   error.hidden = true;
   const payload = collect();
   if (!payload.model) return showFormError("Add a trained model file to the models folder first.");
-  if (!payload.security_id) return showFormError("Choose an instrument.");
+  if (!payload.security_id) return showFormError("Choose a stock.");
   if (state.mode === "replay" && !$("#all-days").checked && !payload.days.length) return showFormError("Choose at least one day.");
   if (payload.size_mode === "value" && payload.trade_size > payload.starting_capital * payload.leverage) {
     const maxAllowed = payload.starting_capital * payload.leverage;
@@ -413,7 +466,7 @@ form.addEventListener("submit", async (event) => {
     showFormError(e.message);
   } finally {
     button.disabled = false;
-    button.textContent = "Start experiment";
+    button.textContent = "Start Test";
   }
 });
 
@@ -426,10 +479,11 @@ function showFormError(message) {
 // ---- list -------------------------------------------------------------------------
 async function refreshList() {
   const items = await api("/api/experiments");
+  items.sort((a, b) => (b.net_pnl ?? -Infinity) - (a.net_pnl ?? -Infinity));
   $("#list-empty").hidden = items.length > 0;
   $("#list").replaceChildren(...items.map((x) => {
     const row = el("tr", { class: `clickable${x.id === state.selected ? " selected" : ""}` },
-      el("td", { text: x.name }),
+      el("td", { text: displayExperimentName(x) }),
       el("td", { text: x.mode === "live" ? "Live" : "Replay" }),
       el("td", {}, el("span", { class: `badge ${x.status}`,
         text: x.status === "running" && x.mode === "replay" ? `running ${Math.round(x.progress * 100)}%` : x.status })),
@@ -445,7 +499,12 @@ async function refreshList() {
   }));
 }
 
-// ---- detail -----------------------------------------------------------------------
+function rankPreviewTrades(trades) {
+  const profits = trades.filter((t) => t.net_pnl > 0).sort((a, b) => b.net_pnl - a.net_pnl);
+  const losses = trades.filter((t) => t.net_pnl <= 0).sort((a, b) => b.net_pnl - a.net_pnl);
+  const lossCap = profits.length ? Math.max(5, Math.floor(profits.length / 4)) : 15;
+  return [...profits, ...losses.slice(0, lossCap)];
+}
 async function select(id) {
   state.selected = id;
   clearTimeout(state.timer);
@@ -472,7 +531,8 @@ async function loadDetail() {
 function renderDetail(d) {
   const m = d.metrics;
   $("#detail").hidden = false;
-  $("#d-name").textContent = d.name;
+  $("#d-name").textContent = displayExperimentName(d);
+  $("#d-stock").textContent = instrumentLabel(d.config.exchange_segment, d.config.security_id, d.instrument_name);
   const badge = $("#d-status");
   badge.className = `badge ${d.status}`;
   badge.textContent = d.status;
@@ -500,15 +560,15 @@ function renderDetail(d) {
   }
 
   const cards = [
-    ["Net P&L", signed(m.net_pnl), tone(m.net_pnl), `Final equity ${money(m.final_equity, true)}`],
-    ["Return", pct(m.return_pct, 3), tone(m.return_pct), `on ${money(d.config.starting_capital, true)}`],
+    ["Net Profit / Loss", signed(m.net_pnl), tone(m.net_pnl), `Final balance ${money(m.final_equity, true)}`],
+    ["Total Return", pct(m.return_pct, 3), tone(m.return_pct), `on ${money(d.config.starting_capital, true)}`],
     ["Trades", num.format(m.trades), "", `${m.long_trades} long · ${m.short_trades} short`],
-    ["Win rate", plain(m.win_rate), "", `${m.wins} wins · ${m.losses} losses`],
-    ["Gross P&L", signed(m.gross_pnl), tone(m.gross_pnl), "before charges"],
-    ["Charges", money(m.charges), "", m.trades ? `${money(m.charges / m.trades)} per trade` : ""],
-    ["Max drawdown", plain(m.max_drawdown_pct, 2), "", money(m.max_drawdown)],
-    ["Profit factor", m.profit_factor == null ? "–" : m.profit_factor.toFixed(2), "", "net wins ÷ net losses"],
-    ["Avg hold", m.avg_hold_s == null ? "–" : `${m.avg_hold_s.toFixed(1)} s`, "", `${num.format(m.ticks)} book updates`],
+    ["Win Rate", plain(m.win_rate), "", `${m.wins} wins · ${m.losses} losses`],
+    ["Gross P&L", signed(m.gross_pnl), tone(m.gross_pnl), "before fees & taxes"],
+    ["Fees & Taxes", money(m.charges), "", m.trades ? `${money(m.charges / m.trades)} per trade` : ""],
+    ["Max Drawdown", plain(m.max_drawdown_pct, 2), "", `worst drop ${money(m.max_drawdown)}`],
+    ["Profit Factor", m.profit_factor == null ? "–" : m.profit_factor.toFixed(2), "", "total wins ÷ total losses"],
+    ["Avg Hold Time", m.avg_hold_s == null ? "–" : `${m.avg_hold_s.toFixed(1)} s`, "", `${num.format(m.ticks)} price updates`],
   ];
   $("#d-cards").replaceChildren(...cards.map(([k, v, t, s]) =>
     el("div", { class: "card" }, el("div", { class: "k", text: k }), el("div", { class: `v ${t}`, text: v }), el("div", { class: "s", text: s }))));
@@ -520,9 +580,11 @@ function renderDetail(d) {
     el("td", { text: x.date }), el("td", { class: "num", text: num.format(x.trades) }),
     el("td", { class: `num ${tone(x.net_pnl)}`, text: signed(x.net_pnl) }), el("td", { class: "num", text: money(x.charges) }))));
 
-  $("#d-trades-title").textContent = m.trades > d.recent_trades.length
-    ? `Latest ${d.recent_trades.length} of ${num.format(m.trades)} trades (download the CSV for all)` : "Trades";
-  $("#d-trades").replaceChildren(...d.recent_trades.map((t) => el("tr", {},
+  const shownTrades = rankPreviewTrades(d.recent_trades);
+  $("#d-trades-title").textContent = m.trades > shownTrades.length
+    ? `Top profit trades (${shownTrades.length} of ${num.format(m.trades)} shown — download CSV for all)`
+    : "Trades (profit ranked)";
+  $("#d-trades").replaceChildren(...shownTrades.map((t) => el("tr", {},
     el("td", { class: t.side === "LONG" ? "pos" : "neg", text: t.side }),
     el("td", { class: "num", text: num.format(t.qty) }),
     el("td", { text: istDateTime(t.entry_ms) }), el("td", { class: "num", text: t.entry_price.toFixed(2) }),
@@ -534,14 +596,17 @@ function renderDetail(d) {
   if (!d.recent_trades.length) $("#d-trades").append(el("tr", {}, el("td", { colspan: "10", class: "empty", text: "No trades yet" })));
 
   const c = d.config;
+  const stockName = instrumentLabel(c.exchange_segment, c.security_id, d.instrument_name);
   const settings = [
-    ["Mode", c.mode], ["Instrument", `${c.exchange_segment}:${c.security_id}`], ["Model", c.model],
+    ["Mode", c.mode], ["Stock", stockName], ["Model", c.model],
     ["Days", c.mode === "live" ? "live" : c.days.length ? c.days.join(", ") : "all recorded"],
     ["Capital", money(c.starting_capital, true)],
     ["Trade size", c.size_mode === "value" ? `${money(c.trade_size, true)} per trade` : `${num.format(c.trade_size)} shares`],
     ["Leverage", `${c.leverage}×`], ["Shorts", c.allow_short ? "allowed" : "off"],
-    ["Threshold", c.signal_threshold], ["Hold", c.hold_seconds ? `${c.hold_seconds} s` : "no time exit"],
-    ["Opposite signal exit", c.exit_on_opposite ? "on" : "off"], ["Cooldown", `${c.cooldown_seconds} s`],
+    ["Threshold", c.signal_threshold], ["Max hold", c.hold_seconds ? `${c.hold_seconds} s` : "until opposite signal"],
+    ["Opposite signal exit", c.exit_on_opposite ? "close all" : "off"],
+    ["Repeat same signal", c.add_to_position ? "buy/sell more" : "ignore while open"],
+    ["Cooldown", `${c.cooldown_seconds} s`],
     ["Daily loss limit", c.daily_loss_limit ? money(c.daily_loss_limit, true) : "off"],
     ["Trading window", `${c.start_time.slice(0, 5)}–${c.square_off_time.slice(0, 5)}`],
     ["Fill delay", `${c.latency_ms} ms`], ["Charges", c.charges.enabled ? "on" : "off"],
@@ -557,7 +622,7 @@ $("#d-stop").addEventListener("click", async () => {
   refreshList();
 });
 $("#d-delete").addEventListener("click", async () => {
-  if (!confirm(`Delete "${state.detail.name}"? This removes its saved results.`)) return;
+  if (!confirm(`Delete "${displayExperimentName(state.detail)}"? This removes its saved results.`)) return;
   try { await api(`/api/experiments/${state.selected}`, { method: "DELETE" }); } catch (e) { return alert(e.message); }
   state.selected = null;
   $("#detail").hidden = true;
@@ -566,7 +631,7 @@ $("#d-delete").addEventListener("click", async () => {
 $("#d-clone").addEventListener("click", () => {
   const c = state.detail.config;
   setMode(c.mode);
-  fillForm({ ...c, name: "" });
+  fillForm({ ...c, name: "", add_to_position: Boolean(c.add_to_position) });
   field("instrument").value = `${c.exchange_segment}:${c.security_id}`;
   $("#all-days").checked = !c.days.length;
   renderDays();
@@ -655,9 +720,9 @@ function renderPills() {
   const days = new Set(m.sessions.map((s) => s.date)).size;
   $("#pills").replaceChildren(
     el("span", { class: `pill ${live.available && live.connected ? "ok" : "off"}`,
-      text: !live.available ? "Live feed off (replay only)" : live.connected ? "Dhan feed connected" : "Dhan feed reconnecting" }),
+      text: !live.available ? "Live Market: Off (Replay Only)" : live.connected ? "Live Market: Connected" : "Live Market: Reconnecting" }),
     el("span", { class: "pill", text: `${days} recorded day${days === 1 ? "" : "s"}` }),
-    el("span", { class: `pill ${m.models.length ? "" : "off"}`, text: `${m.models.length} model${m.models.length === 1 ? "" : "s"}` }));
+    el("span", { class: `pill ${m.models.length ? "" : "off"}`, text: `${m.models.length} AI model${m.models.length === 1 ? "" : "s"}` }));
 }
 
 async function refreshMeta() {
@@ -677,6 +742,12 @@ async function boot() {
   $("#all-days").addEventListener("change", () => {
     for (const cb of $("#days").querySelectorAll("input")) cb.checked = $("#all-days").checked || cb.checked;
     syncDayBoxes();
+  });
+  field("add_to_position").addEventListener("change", (e) => {
+    if (e.target.checked) {
+      field("exit_on_opposite").checked = true;
+      if (Number(field("hold_seconds").value) === 3) field("hold_seconds").value = 0;
+    }
   });
   setMode(meta.sessions.length || !meta.live.available ? "replay" : "live");
   await refreshList();

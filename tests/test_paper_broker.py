@@ -7,6 +7,7 @@ import pytest
 
 from src.paper.broker import PaperBroker, order_charges, walk_book
 from src.paper.config import Charges, ExperimentConfig
+from src.paper.instruments import instrument_name
 from src.pipeline.recorder import IST
 
 DAY = date(2026, 10, 20)
@@ -200,3 +201,65 @@ def test_config_validation():
         cfg(signal_threshold=0.4)
     with pytest.raises(ValueError, match="cannot exceed"):
         cfg(size_mode="value", trade_size=150_000, starting_capital=100_000, leverage=1.0)
+
+
+def test_repeat_signal_adds_to_long_and_closes_all_on_opposite():
+    b = PaperBroker(cfg(
+        size_mode="shares", trade_size=100, starting_capital=100_000, leverage=2.0,
+        hold_seconds=0, add_to_position=True, charges=Charges(),
+    ))
+    tick(b, at(10, 0, 0), 100.00, "LONG")      # 100 @ 100.05
+    tick(b, at(10, 0, 1), 100.10, "LONG")      # same continuous streak -> does not spam-buy
+    assert b.position is not None and b.position.qty == 100
+    tick(b, at(10, 0, 2), 100.15, "FLAT")      # drops to FLAT, keeps position open
+    tick(b, at(10, 0, 3), 100.20, "LONG")      # new LONG -> adds 100 @ 100.25
+    assert b.position is not None and b.position.qty == 200
+    assert b.position.entry_price == pytest.approx(100.15)
+    tick(b, at(10, 0, 5), 100.50, "SHORT")     # opposite signal closes all 200 @ 100.50 & flips SHORT
+    assert len(b.trades) == 1
+    t = b.trades[0]
+    assert (t.side, t.qty, t.exit_reason) == ("LONG", 200, "opposite signal")
+    assert t.gross_pnl == pytest.approx((100.50 - 100.15) * 200)
+    assert t.net_pnl == pytest.approx(t.gross_pnl - t.charges)
+    assert b.position is not None and b.position.side == -1 and b.position.qty == 100
+
+
+def test_repeat_signal_adds_to_short_respects_leverage_and_cooldown():
+    b = PaperBroker(cfg(
+        size_mode="value", trade_size=60_000, starting_capital=100_000, leverage=1.5,
+        hold_seconds=0, add_to_position=True, cooldown_seconds=5,
+    ))
+    tick(b, at(10, 0, 0), 100.00, "SHORT")     # 600 @ 100.00
+    assert b.position is not None and b.position.qty == 600
+    tick(b, at(10, 0, 1), 100.00, "FLAT")
+    tick(b, at(10, 0, 2), 100.00, "SHORT")     # within 5s cooldown -> ignored
+    assert b.position.qty == 600
+    tick(b, at(10, 0, 4), 100.00, "FLAT")
+    tick(b, at(10, 0, 5), 100.00, "SHORT")     # cooldown elapsed -> adds 600 (total 1200)
+    assert b.position.qty == 1200
+    tick(b, at(10, 0, 6), 100.00, "FLAT")
+    tick(b, at(10, 0, 11), 100.00, "SHORT")    # equity marks short at ask 100.05 (99,940) * 1.5 // 100 = 1499 max
+    assert b.position.qty == 1499
+    tick(b, at(10, 0, 12), 99.80, "LONG")      # closes all 1499 at ask 99.85
+    assert b.trades[0].qty == 1499 and b.trades[0].exit_reason == "opposite signal"
+    assert b.trades[0].gross_pnl == pytest.approx((100.00 - 99.85) * 1499)
+
+
+def test_repeat_signal_pending_entry_cancelled_by_opposite_signal():
+    b = PaperBroker(cfg(
+        size_mode="shares", trade_size=100, hold_seconds=0, add_to_position=True, latency_ms=500,
+    ))
+    tick(b, at(10, 0, 0), 100.00, "LONG")
+    tick(b, at(10, 0, 0.5), 100.00, "FLAT")   # initial LONG fills
+    assert b.position is not None and b.position.qty == 100
+    tick(b, at(10, 0, 1.0), 100.10, "LONG")    # pending add-on due at 1.5s
+    tick(b, at(10, 0, 1.2), 100.20, "SHORT")   # opposite signal overrides pending add-on
+    tick(b, at(10, 0, 1.7), 100.20, "FLAT")    # exit completes for 100 shares only
+    assert b.position is None and len(b.trades) == 1 and b.trades[0].qty == 100
+
+
+def test_instrument_names_resolve_and_fallback():
+    assert instrument_name("NSE_EQ", 1333) == "HDFC Bank"
+    assert instrument_name("NSE_EQ", 11536) == "TCS (Tata Consultancy Services)"
+    assert instrument_name("NSE_EQ", 6705) == "Paytm (One 97 Communications)"
+    assert instrument_name("NSE_EQ", 99999999) == "NSE_EQ:99999999"

@@ -40,6 +40,7 @@ class ExperimentConfig(BaseModel):
     signal_threshold: float = Field(0.70, ge=0.5, lt=1)
     hold_seconds: float = Field(3.0, ge=0, description="time exit; 0 disables it")
     exit_on_opposite: bool = True
+    add_to_position: bool = Field(False, description="buy/sell more when a repeat same-side signal arrives")
     cooldown_seconds: float = Field(0, ge=0, description="wait after an exit before a new entry")
 
     daily_loss_limit: float = Field(2_000, ge=0, description="₹; stop trading for the day past this loss, 0 = off")

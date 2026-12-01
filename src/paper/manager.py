@@ -31,6 +31,7 @@ from ..inference.predictor import Prediction, SignalPredictor
 from ..pipeline.recorder import IST
 from .broker import PaperBroker, Trade
 from .config import ExperimentConfig
+from .instruments import instrument_name
 from .replay import load_replay_frame, recorded_sessions, run_replay
 
 if TYPE_CHECKING:
@@ -41,7 +42,7 @@ logger = logging.getLogger(__name__)
 MAX_EQUITY_POINTS: Final = 1_500
 SUMMARY_KEYS: Final = (
     "id", "name", "mode", "status", "progress", "error", "created", "finished",
-    "exchange_segment", "security_id", "model",
+    "exchange_segment", "security_id", "instrument_name", "model",
     "net_pnl", "return_pct", "trades", "win_rate", "charges", "max_drawdown_pct",
 )
 RECENT_TRADES: Final = 200
@@ -69,6 +70,17 @@ def _trade_json(t: Trade) -> dict:
         "net_pnl": t.net_pnl,
         "exit_reason": t.exit_reason,
     }
+
+
+def _rank_preview_trades(trades: list[Trade], limit: int = RECENT_TRADES) -> list[dict]:
+    """Rank profitable trades first (highest net P&L at top) and keep fewer negative trades at bottom."""
+    profits = sorted((t for t in trades if t.net_pnl > 0), key=lambda t: t.net_pnl, reverse=True)
+    losses = sorted((t for t in trades if t.net_pnl <= 0), key=lambda t: t.net_pnl, reverse=True)
+    shown_profits = profits[:limit]
+    remaining = max(0, limit - len(shown_profits))
+    loss_cap = max(5, len(shown_profits) // 4) if shown_profits else 15
+    shown_losses = losses[: min(remaining, loss_cap)]
+    return [_trade_json(t) for t in (*shown_profits, *shown_losses)]
 
 
 def trades_csv(trades: list[Trade]) -> bytes:
@@ -104,10 +116,9 @@ class Experiment:
     def __init__(self, cfg: ExperimentConfig) -> None:
         self.id = f"{datetime.now(IST):%Y%m%d-%H%M%S}-{secrets.token_hex(2)}"
         self.config = cfg
-        self.name = cfg.name or (
-            f"{cfg.mode} {cfg.security_id} @ {cfg.signal_threshold:.2f}, "
-            f"hold {cfg.hold_seconds:g}s"
-        )
+        stock = instrument_name(cfg.exchange_segment, cfg.security_id)
+        hold_label = f"hold {cfg.hold_seconds:g}s" if cfg.hold_seconds else "until opposite"
+        self.name = cfg.name or f"{cfg.mode} {stock} @ {cfg.signal_threshold:.2f}, {hold_label}"
         self.created = _now()
         self.finished: str | None = None
         self.status = "running"
@@ -129,6 +140,7 @@ class Experiment:
             "finished": self.finished,
             "exchange_segment": self.config.exchange_segment,
             "security_id": self.config.security_id,
+            "instrument_name": instrument_name(self.config.exchange_segment, self.config.security_id),
             "model": self.config.model,
             "net_pnl": m["net_pnl"],
             "return_pct": m["return_pct"],
@@ -147,7 +159,7 @@ class Experiment:
             "metrics": broker.metrics(),
             "days": broker.days(),
             "equity": _downsample(list(broker.equity_curve)),
-            "recent_trades": [_trade_json(t) for t in reversed(list(broker.trades)[-RECENT_TRADES:])],
+            "recent_trades": _rank_preview_trades(list(broker.trades)),
             "position": broker.open_position(),
             "halted": broker.halt_reason if broker.halted else None,
             "prediction": None if pred is None else {
@@ -183,6 +195,11 @@ class ExperimentStore:
             if detail.get("status") == "running":
                 # Process exited without finalizing it (crash or kill).
                 detail["status"] = "interrupted"
+            if not detail.get("instrument_name"):
+                seg = detail.get("exchange_segment", "NSE_EQ")
+                sid = detail.get("security_id")
+                if sid is not None:
+                    detail["instrument_name"] = instrument_name(seg, int(sid))
             saved[detail["id"]] = detail
         return saved
 
@@ -253,14 +270,22 @@ class ExperimentManager:
 
     def meta(self) -> dict[str, Any]:
         stats = self.feed_stats
+        sessions = [
+            {**s, "instrument_name": instrument_name(s["exchange_segment"], s["security_id"])}
+            for s in recorded_sessions(self.data_dir)
+        ]
         return {
             "models": self.models(),
-            "sessions": recorded_sessions(self.data_dir),
+            "sessions": sessions,
             "live": {
                 "available": self.engine is not None,
                 "connected": bool(stats and stats.connected),
                 "instruments": [
-                    {"exchange_segment": i.exchange_segment, "security_id": int(i.security_id)}
+                    {
+                        "exchange_segment": i.exchange_segment,
+                        "security_id": int(i.security_id),
+                        "instrument_name": instrument_name(i.exchange_segment, int(i.security_id)),
+                    }
                     for i in self.instruments
                 ],
             },
